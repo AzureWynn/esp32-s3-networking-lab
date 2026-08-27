@@ -1,0 +1,14 @@
+.DS_Store
+
+# Large downloaded SDK toolchain archives
+/sdk/
+/arduino.zip
+
+# Compiled build artifacts
+/server/build/
+
+# PlatformIO build directories
+**/.pio/
+
+# Runtime device logs (may contain environment info)
+/server/data/

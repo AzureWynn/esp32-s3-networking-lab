@@ -1,0 +1,9 @@
+host=
+port=1883
+client_id=esp32-s3-device
+username=
+password=
+keepalive=60
+clean_session=1
+status_topic=esp32/device/status
+cmd_topic=esp32/device/cmd

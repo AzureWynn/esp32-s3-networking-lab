@@ -1,0 +1,15 @@
+server:
+  port: 18081
+  mode: debug
+
+mqtt:
+  broker_url: tcp://:1883
+  client_id: esp32-server-go-server
+  username: ""
+  password: ""
+  keep_alive: 60
+  clean_session: true
+
+logfile:
+  path: data/events.jsonl
+  max_lines: 10000

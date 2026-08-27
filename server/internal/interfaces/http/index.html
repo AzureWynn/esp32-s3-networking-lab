@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ESP32 设备控制台</title>
+<style>
+  :root { --bg:#0f1115; --card:#171a21; --line:#262b36; --text:#e6e9f0; --muted:#8b93a3; --ok:#34d399; --off:#ef4444; --accent:#3b82f6; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--text); font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; font-size:14px; }
+  header { display:flex; align-items:center; justify-content:space-between; padding:14px 22px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:17px; font-weight:600; }
+  header .conn { font-size:12px; color:var(--muted); }
+  main { display:flex; gap:18px; padding:18px 22px; align-items:flex-start; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  section h2 { font-size:14px; margin-bottom:12px; color:var(--muted); font-weight:600; }
+  #devices { flex:1; display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:14px; }
+  #log { width:420px; max-height:calc(100vh - 140px); display:flex; flex-direction:column; }
+  #logList { overflow-y:auto; flex:1; }
+  .empty { color:var(--muted); text-align:center; padding:30px 0; font-size:13px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .card .head { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
+  .card .name { font-weight:600; }
+  .badge { font-size:11px; padding:2px 8px; border-radius:99px; }
+  .badge.on  { background:rgba(52,211,153,.15); color:var(--ok); }
+  .badge.off { background:rgba(239,68,68,.15); color:var(--off); }
+  .stats { display:grid; grid-template-columns:1fr 1fr; gap:6px 14px; margin-bottom:12px; font-size:12px; color:var(--muted); }
+  .stats b { color:var(--text); font-weight:600; }
+  .led { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+  .led button { background:var(--bg); border:1px solid var(--line); color:var(--text); border-radius:6px; padding:5px 10px; font-size:12px; cursor:pointer; }
+  .led button:hover { border-color:var(--accent); color:var(--accent); }
+  .send { display:flex; gap:8px; }
+  .send input { flex:1; background:var(--bg); border:1px solid var(--line); border-radius:6px; color:var(--text); padding:7px 10px; font-size:13px; }
+  .send input:focus { outline:1px solid var(--accent); }
+  button { background:var(--accent); border:none; color:#fff; border-radius:6px; padding:7px 16px; font-size:13px; cursor:pointer; }
+  button:hover { opacity:.85; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .log-item { padding:7px 0; border-bottom:1px dashed var(--line); font-size:12px; line-height:1.5; }
+  .log-item:last-child { border-bottom:none; }
+  .log-item .t { color:var(--muted); margin-right:6px; font-family:ui-monospace,monospace; }
+  .tag { display:inline-block; font-size:10px; padding:1px 6px; border-radius:4px; margin-right:6px; vertical-align:1px; }
+  .tag.status { background:rgba(52,211,153,.15); color:var(--ok); }
+  .tag.log    { background:rgba(148,163,184,.18); color:#aeb8c6; }
+  .tag.cmd    { background:rgba(59,130,246,.18); color:#7aa7f7; }
+  .log-item pre { display:inline; font-family:inherit; }
+  .muted { color:var(--muted); }
+  .last-seen { font-size:11px; color:var(--muted); margin-bottom:10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ESP32 设备控制台</h1>
+  <div class="conn" id="conn">连接状态: --</div>
+</header>
+<main>
+  <section id="devSection" style="flex:1; border:none; padding:0;">
+    <div id="devices"><div class="empty" id="devEmpty">等待设备心跳上报…</div></div>
+  </section>
+  <section id="log">
+    <h2>消息记录（上行 / 下行）</h2>
+    <div id="logList"><div class="empty">暂无消息</div></div>
+  </section>
+</main>
+
+<script>
+const devicesEl = document.getElementById('devices');
+const logListEl = document.getElementById('logList');
+const connEl = document.getElementById('conn');
+const devices = {}; // device_id -> {card, lastSeen, status}
+let es = null;
+
+function fmt(t) {
+  const d = new Date(t);
+  return d.toLocaleTimeString('zh-CN', {hour12:false}) + '.' + String(d.getMilliseconds()).padStart(3,'0');
+}
+
+function addLog(type, deviceID, text) {
+  const empty = logListEl.querySelector('.empty');
+  if (empty) empty.remove();
+  const item = document.createElement('div');
+  item.className = 'log-item';
+  const time = document.createElement('span');
+  time.className = 't';
+  time.textContent = fmt(Date.now());
+  const tag = document.createElement('span');
+  tag.className = 'tag ' + (type === 'status' ? 'status' : type === 'log' ? 'log' : 'cmd');
+  tag.textContent = type === 'status' ? '心跳' : type === 'log' ? '日志' : '下发';
+  const body = document.createElement('pre');
+  body.textContent = (deviceID ? '[' + deviceID + '] ' : '') + text;
+  item.append(time, tag, body);
+  logListEl.prepend(item);
+  while (logListEl.children.length > 300) logListEl.removeChild(logListEl.lastChild);
+}
+
+function fmtBytes(n) {
+  if (!n && n !== 0) return '-';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return n.toFixed(i === 0 ? 0 : 1) + units[i];
+}
+
+function fmtUptime(sec) {
+  if (!sec && sec !== 0) return '-';
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  if (h >= 24) return (h/24).toFixed(1) + '天';
+  return String(h).padStart(2,'0') + ':' + String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0');
+}
+
+function renderDevice(deviceID, status) {
+  if (!devices[deviceID]) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `
+      <div class="head">
+        <span class="name"></span>
+        <span class="badge on">在线</span>
+      </div>
+      <div class="stats">
+        <div>WiFi <b class="s-wifi"></b></div>
+        <div>SSID <b class="s-ssid"></b></div>
+        <div>IP <b class="s-ip"></b></div>
+        <div>信号 <b class="s-rssi"></b></div>
+        <div>内存 <b class="s-heap"></b></div>
+        <div>运行 <b class="s-uptime"></b></div>
+        <div>LED <b class="s-led"></b></div>
+        <div>温度 <b class="s-temp"></b></div>
+        <div>湿度 <b class="s-hum"></b></div>
+      </div>
+      <div class="last-seen">上次心跳: <span class="s-seen"></span></div>
+      <div class="led">
+        <button class="qbtn" data-cmd="led:breath:on">呼吸</button>
+        <button class="qbtn" data-cmd="led:on">亮</button>
+        <button class="qbtn" data-cmd="led:off">关</button>
+        <button class="qbtn" data-cmd="led:color:ff0000">红</button>
+        <button class="qbtn" data-cmd="led:color:00ff00">绿</button>
+        <button class="qbtn" data-cmd="led:color:0000ff">蓝</button>
+        <button class="qbtn" data-cmd="wifi:status">查询</button>
+      </div>
+      <div class="send">
+        <input class="cmd-input" placeholder="指令，如 led:color:ff0000">
+        <button class="btn-send">下发</button>
+      </div>
+    `;
+    card.querySelector('.name').textContent = deviceID;
+    card.querySelector('.btn-send').addEventListener('click', () => sendCommand(deviceID, card));
+    card.querySelector('.cmd-input').addEventListener('keydown', e => { if (e.key === 'Enter') sendCommand(deviceID, card); });
+    card.querySelectorAll('.qbtn').forEach(b => b.addEventListener('click', () => sendCommand(deviceID, card, b.dataset.cmd)));
+    const empty = document.getElementById('devEmpty');
+    if (empty) empty.remove();
+    devicesEl.appendChild(card);
+    devices[deviceID] = {card, lastSeen: 0, status: null};
+  }
+  const d = devices[deviceID];
+  d.status = status;
+  d.lastSeen = Date.now();
+  const c = d.card;
+  c.querySelector('.s-wifi').textContent = status.wifi || '-';
+  c.querySelector('.s-ssid').textContent = status.ssid || '-';
+  c.querySelector('.s-ip').textContent = status.ip || '-';
+  c.querySelector('.s-rssi').textContent = status.rssi != null ? status.rssi + ' dBm' : '-';
+  c.querySelector('.s-heap').textContent = fmtBytes(status.heap);
+  c.querySelector('.s-uptime').textContent = fmtUptime(status.uptime);
+  c.querySelector('.s-led').textContent = status.led_mode ? (status.led_mode + (status.led_color ? ' #' + status.led_color : '')) : '-';
+  c.querySelector('.s-temp').textContent = status.temp_celsius != null ? status.temp_celsius.toFixed(1) + '°C' : '-';
+  c.querySelector('.s-hum').textContent = status.humidity != null ? Math.round(status.humidity) + '%' : '-';
+  c.querySelector('.s-seen').textContent = new Date(status.timestamp_ms).toLocaleString('zh-CN', {hour12:false});
+}
+
+async function sendCommand(deviceID, card, cmdText) {
+  const input = card.querySelector('.cmd-input');
+  const btn = card.querySelector('.btn-send');
+  const cmd = (cmdText || input.value.trim());
+  if (!cmd) return;
+  btn.disabled = true;
+  try {
+    const res = await fetch(`/api/device/${encodeURIComponent(deviceID)}/command`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({cmd})
+    });
+    if (!res.ok) throw new Error((await res.text()) || res.status);
+    // 成功日志由 SSE 的 command 事件统一打印，避免与本地重复
+    await res.json();
+  } catch (err) {
+    addLog('cmd', deviceID, '下发失败: ' + err.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function setOnline(deviceID, online) {
+  const d = devices[deviceID];
+  if (!d) return;
+  const badge = d.card.querySelector('.badge');
+  badge.className = 'badge ' + (online ? 'on' : 'off');
+  badge.textContent = online ? '在线' : '离线';
+}
+
+setInterval(() => {
+  for (const id in devices) {
+    const d = devices[id];
+    if (!d.status) continue;
+    setOnline(id, Date.now() - d.lastSeen < 30000);
+    d.card.querySelector('.s-seen').textContent = new Date(d.status.timestamp_ms).toLocaleString('zh-CN', {hour12:false});
+  }
+}, 5000);
+
+function connectSSE() {
+  es = new EventSource('/api/devices/events');
+  es.onopen = () => { connEl.textContent = '连接状态: 已连接 (SSE)'; };
+  es.onerror = () => { connEl.textContent = '连接状态: 重连中…'; };
+  es.onmessage = (e) => {
+    const ev = JSON.parse(e.data);
+    if (ev.type === 'status' && ev.status) {
+      renderDevice(ev.device_id, ev.status);
+      setOnline(ev.device_id, true);
+      const st = ev.status;
+      addLog('status', ev.device_id, `心跳: wifi=${st.wifi || '-'} rssi=${st.rssi ?? 0}dBm heap=${fmtBytes(st.heap)} ip=${st.ip || '-'} uptime=${fmtUptime(st.uptime)} led=${st.led_mode || '-'}${st.led_color ? ' #' + st.led_color : ''}${st.temp_celsius != null ? ' temp=' + st.temp_celsius.toFixed(1) + '°C' : ''}${st.humidity != null ? ' hum=' + Math.round(st.humidity) + '%' : ''}`);
+    } else if (ev.type === 'log' && ev.log) {
+      const l = ev.log;
+      const prefix = (l.level ? '[' + l.level + '] ' : '') + (l.module ? l.module + ' ' : '');
+      addLog('log', ev.device_id, prefix + l.message);
+    } else if (ev.type === 'command' && ev.command) {
+      addLog('cmd', ev.device_id, `下发指令 ${ev.command.cmd}`);
+    }
+  };
+}
+
+fetch('/api/devices').then(r => r.json()).then(list => {
+  list.forEach(s => renderDevice(s.device_id, s.status));
+  for (const id in devices) setOnline(id, devices[id].lastSeen ? true : false);
+});
+
+connectSSE();
+</script>
+</body>
+</html>
