@@ -1,8 +1,8 @@
 .DS_Store
 
-# Large downloaded SDK toolchain archives
+# Local backups and downloaded SDK toolchain archives
 /sdk/
-/arduino.zip
+/*.zip
 
 # Compiled build artifacts
 /server/build/

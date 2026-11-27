@@ -1,6 +1,6 @@
 # ESP32-S3 Arduino 版固件文档
 
-基于设计模式重构的 ESP32-S3 (N16R8) 固件，提供呼吸彩虹灯控制 + 串口命令终端。
+按设计模式组织的 ESP32-S3 (N16R8) 固件，提供呼吸彩虹灯控制 + 串口命令终端。
 
 ---
 
@@ -11,7 +11,7 @@
 | 芯片 | ESP32-S3 N16R8（rev v0.2，双核 240MHz） |
 | Flash | 16 MB |
 | PSRAM | 8 MB（OPI，`qio_opi` 模式） |
-| USB 桥 | WCH CH9102（UART0: GPIO43/44），设备节点 `/dev/cu.usbmodem5C930477811` |
+| USB 桥 | WCH CH9102（UART0: GPIO43/44），设备节点 `<PORT>` |
 | LED | WS2812 (NeoPixel, GRB 顺序)，接 GPIO48，常亮红灯为电源指示 |
 | 控制台 | 必须走 UART0（GPIO43/44），不可用 USB-Serial-JTAG（GPIO19/20 未接线） |
 
@@ -323,7 +323,7 @@ ESP32-S3 自带电容触摸控制器（Touch Sensor），手指直接碰 GPIO4 �
 工具链：PlatformIO（`~/.platformio/penv/bin/pio`），无需安装 ESP-IDF。
 
 ```bash
-cd ~/work/web3/esp32-test/arduino
+cd arduino
 
 # 编译
 ~/.platformio/penv/bin/pio run
@@ -344,7 +344,7 @@ cd ~/work/web3/esp32-test/arduino
 # 方法二：pyserial 交互（推荐）
 ~/.platformio/penv/bin/python -c "
 import serial, time
-s = serial.Serial('/dev/cu.usbmodem5C930477811', 115200, timeout=0.3)
+s = serial.Serial('<PORT>', 115200, timeout=0.3)
 time.sleep(1.0)
 s.reset_input_buffer()
 s.write(b'help\r')
@@ -385,7 +385,7 @@ build_flags =
 
 1. **PSRAM**：`qio_opi` 只设置模式，真正启用靠 `-DBOARD_HAS_PSRAM` 宏触发 Arduino 内核的 `psramInit()`，二者缺一不可。
 2. **控制台**：必须 UART0（GPIO43/44），不要配置 USB-Serial-JTAG。
-3. **端口占用**：`screen` 会话会占住 `/dev/cu.usbmodem5C930477811`，烧录前先 `lsof | grep cu.usbmodem` 并 kill。
+3. **端口占用**：`screen` 会话会占住 `<PORT>`，烧录前先 `lsof | grep cu.usbmodem` 并 kill。
 4. **printf 格式**：Xtensa 工具链下 `uint32_t` 是 `long unsigned int`，`%u` 前必须 `(unsigned int)` 强转。
 5. **串口无输出排查**：多为 DTR/RTS 触发复位，按第 5 节「注意」重置即可。
 6. **LED 接线**：GPIO48 WS2812 是 GRB 顺序，常亮红灯是电源指示灯，不是 RGB。

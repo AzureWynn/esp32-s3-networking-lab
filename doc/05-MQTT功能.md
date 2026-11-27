@@ -5,11 +5,11 @@
 ## 1. 总体结构
 
 ```
-┌────────────┐   publish(10s)    ┌──────────┐   subscribe   ┌─────────────┐
-│  ESP32-S3  │ ── status 上报 ──▶ │  EMQX    │ ◀── 订阅 status  │  你的 Server  │
-│  (设备端)   │ ◀── cmd 命令下发 ── │ 47.251.23 │ ── publish ──▶ │  (Go / 其他) │
-└────────────┘   subscribe cmd    │  .166:1883│              └─────────────┘
-                                 └──────────┘
+┌────────────┐   publish(10s)    ┌──────────────┐   subscribe   ┌─────────────┐
+│  ESP32-S3  │ ── status 上报 ──▶ │ MQTT Broker  │ ◀── 订阅 status │  你的 Server  │
+│  (设备端)   │ ◀── cmd 命令下发 ── │ <BROKER_HOST> │ ── publish ──▶ │  (Go / 其他) │
+└────────────┘   subscribe cmd    │      :1883   │              └─────────────┘
+                                 └──────────────┘
 ```
 
 - broker 地址取自 `server/config.yaml` 里的 `mqtt.broker_url`（`tcp://<BROKER_IP>:1883`）。

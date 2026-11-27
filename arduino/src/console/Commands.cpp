@@ -27,7 +27,7 @@ const Command g_commands[] = {
     { "restart", "  restart           - restart the device", cmdRestart },
     { "touch",   "  touch [info|cal]  - touch sensor status / recalibrate", cmdTouch },
     { "wifi",    "  wifi connect <ssid> <pass> | status | config | scan | smartconfig | reset", cmdWifi },
-    { "dht",     "  dht               - read DHT11 temp/humidity (GPIO5)", cmdDht },
+    { "dht",     "  dht               - read DHT11 temp/humidity (GPIO15)", cmdDht },
     { "mqtt",    "  mqtt status | connect | disconnect | pub <topic> <payload> | sub <topic>", cmdMqtt },
     { "help",    "  help              - show this help", cmdHelp },
 };
